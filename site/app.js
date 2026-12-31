@@ -37,14 +37,19 @@ function load() {
   if (Array.isArray(data.drinks)) {
     S.drinks = data.drinks
       .filter((d) => d && Object.hasOwn(DRINKS, d.drink) && validTime(d.time) && valid("ml", d.ml) && valid("abv", d.abv))
-      .map((d) => ({ id: ++nextId, drink: d.drink, time: d.time, ml: d.ml, abv: d.abv }));
+      .map((d) => ({
+        id: ++nextId, drink: d.drink, ml: d.ml, abv: d.abv, added: Number.isFinite(d.added) ? d.added : 0,
+        // Lists saved before the date existed only have the time
+        at: Number.isFinite(d.at) && Math.abs(d.at - Date.now()) < 7 * DAY ? d.at : resolveTime(d.time),
+      }));
+    sortDrinks();
   }
   if (typeof data.locked === "boolean") S.locked = data.locked;
   ui.entered = PROFILE.some((k) => S[k] !== DEFAULTS[k]);
 }
 
 function save() {
-  const data = { drinks: S.drinks.map(({ time, drink, ml, abv }) => ({ time, drink, ml, abv })), advanced: {} };
+  const data = { drinks: S.drinks.map(({ at, added, drink, ml, abv }) => ({ at, added, time: hhmm(new Date(at)), drink, ml, abv })), advanced: {} };
   for (const k in DEFAULTS) data[k] = S[k];
   // Only what differs, so a better standard value reaches whoever never changed it
   for (const k in ADVANCED) if (S[k] !== ADVANCED[k]) data.advanced[k] = S[k];
@@ -58,7 +63,6 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 const num = (v, dec = 2) => (S.lang === "es" ? v.toFixed(dec).replace(".", ",") : v.toFixed(dec));
 const pad = (n) => String(n).padStart(2, "0");
 const hhmm = (d) => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const toMin = (text) => Number(text.slice(0, 2)) * 60 + Number(text.slice(3));
 const drinkLabel = (k) => `${DRINKS[k].emoji} ${t(`drink_${k}`)}`;
 const dayTime = (d, now) => hhmm(d) + (d.toDateString() === now.toDateString() ? "" : ` (${pad(d.getDate())}/${pad(d.getMonth() + 1)})`);
 function span(ms) {
@@ -67,20 +71,47 @@ function span(ms) {
 }
 
 // ---------- Calculation ----------
-/** Hours since the first drink. The largest gap around the clock is the time without
- *  drinking, so 23:30 → 00:30 is one hour later, not 23 hours earlier. */
-function offsets(drinks) {
-  const mins = drinks.map((d) => toMin(d.time));
-  const uniq = [...new Set(mins)].sort((a, b) => a - b);
-  const gaps = uniq.map((m, i) => (uniq[(i + 1) % uniq.length] - m + 1440) % 1440 || 1440);
-  const start = uniq[(gaps.indexOf(Math.max(...gaps)) + 1) % uniq.length];
-  return { hours: mins.map((m) => ((m - start + 1440) % 1440) / 60), start };
+const sortDrinks = () => S.drinks.sort((a, b) => a.at - b.at);
+const doseList = (start) => S.drinks.map((d) => ({ t: (d.at - start) / HOUR, ml: d.ml, abv: d.abv, kaScale: DRINKS[d.drink].gas ? S.carbonation_factor : 1 }));
+
+/** The moment a clock time refers to: the last 18 hours or the next 6. If later
+ *  drinks are already planned, up to 6 hours after the last of them. */
+function resolveTime(text, now = Date.now()) {
+  const d = new Date(now);
+  d.setHours(Number(text.slice(0, 2)), Number(text.slice(3)), 0, 0);
+  if (d - now > 6 * HOUR) d.setDate(d.getDate() - 1);
+  else if (now - d >= 18 * HOUR) d.setDate(d.getDate() + 1);
+  const next = new Date(d);
+  next.setDate(next.getDate() + 1);
+  const planned = Math.max(...S.drinks.map((x) => x.at));
+  return planned > now && next - planned <= 6 * HOUR ? next.getTime() : d.getTime();
 }
 
-function sortDrinks() {
-  if (!S.drinks.length) return;
-  const { hours } = offsets(S.drinks);
-  S.drinks = S.drinks.map((d, i) => [hours[i], d]).sort((a, b) => a[0] - b[0]).map((p) => p[1]);
+// Blood-equivalent g/L left in the body (stomach included) that no longer matters:
+// 2 % of the general limit, less than a breathalyzer can show
+const NEGLIGIBLE = 0.01;
+
+/** Drop the drinks whose alcohol is practically gone, now or before a later drink. */
+function purge() {
+  const now = Date.now(), all = S.drinks;
+  const past = all.filter((d) => d.at <= now).length;
+  if (!past) return false;
+  const start = all[0].at;
+  const { times, body } = simulate(S, FOOD[S.food], doseList(start), (now - start) / HOUR + 0.02);
+  const step = times[1];
+  for (let k = past; k > 0; k--) {
+    const until = k === past ? now : all[k].at;
+    if (until - all[k - 1].at < HOUR / 2) continue; // not absorbed yet
+    if (body[Math.max(0, Math.ceil((until - start) / HOUR / step) - 1)] >= NEGLIGIBLE) continue;
+    // Just typed in: last night's drinks are entered one by one and only add up at the end
+    if (all.slice(0, k).some((d) => now - d.added < HOUR)) continue;
+    S.drinks = all.slice(k);
+    ui.undo = null;
+    save();
+    toast(`🧹 ${t("purged_toast")}`);
+    return true;
+  }
+  return false;
 }
 
 const limits = () => (S.limit_profile === "custom" ? [S.limit_brac, S.limit_bac] : LIMITS[S.limit_profile]);
@@ -88,16 +119,11 @@ const limits = () => (S.limit_profile === "custom" ? [S.limit_brac, S.limit_bac]
 function compute() {
   if (!S.drinks.length) return null;
   const [limBrac, limBac] = limits();
-  const { hours, start } = offsets(S.drinks);
-  const now = new Date();
-  const startAt = new Date(now);
-  startAt.setHours(Math.floor(start / 60), start % 60, 0, 0);
-  if (startAt - now > 6 * HOUR) startAt.setDate(startAt.getDate() - 1);
-
-  const doses = S.drinks.map((d, i) => ({ t: hours[i], ml: d.ml, abv: d.abv, kaScale: DRINKS[d.drink].gas ? S.carbonation_factor : 1 }));
+  const now = new Date(), startAt = new Date(S.drinks[0].at); // drinks are kept sorted
+  const doses = doseList(S.drinks[0].at), hours = doses.map((d) => d.t);
   const last = Math.max(...hours);
   const main = simulate(S, FOOD[S.food], doses, last + 24);
-  const alt = simulate(S, FOOD[S.food], doses.slice(0, -1), last + 24); // drinks are kept sorted
+  const alt = simulate(S, FOOD[S.food], doses.slice(0, -1), last + 24);
 
   // Trim the flat tail once the alcohol is gone
   let present = main.bac.length - 1;
@@ -177,8 +203,8 @@ function drinksScreen(res) {
       ${ui.undo ? `<button type="button" data-act="undo" id="undo">${esc(t("undo"))}</button>` : ""}
       ${S.drinks.length ? `<button type="button" class="plain" data-act="clear" id="clear">${esc(t("clear_drinks"))}</button>` : ""}</div>
     <ul id="list">${[...S.drinks].reverse().map((d) => {
-      const name = t(`drink_${d.drink}`), who = `${esc(name)} ${d.time}`;
-      return `<li><span class="em" aria-hidden="true">${DRINKS[d.drink].emoji}</span><span class="txt"><b>${esc(name)}</b><small>${d.time} · ${num(d.ml, 0)} ml</small></span>
+      const name = t(`drink_${d.drink}`), time = dayTime(new Date(d.at), new Date()), who = `${esc(name)} ${time}`;
+      return `<li><span class="em" aria-hidden="true">${DRINKS[d.drink].emoji}</span><span class="txt"><b>${esc(name)}</b><small>${time} · ${num(d.ml, 0)} ml</small></span>
         <button type="button" data-edit="${d.id}" id="edit-${d.id}" aria-label="${esc(t("edit_help"))}: ${who}">${ICONS.edit}</button>
         <button type="button" data-repeat="${d.id}" id="rep-${d.id}" aria-label="${esc(t("repeat_help"))}: ${who}">${ICONS.add}</button>
         <button type="button" data-remove="${d.id}" id="del-${d.id}" aria-label="${esc(t("remove_help"))}: ${who}">${ICONS.del}</button></li>`;
@@ -351,15 +377,15 @@ function toast(text) {
 function round5Now() {
   const n = new Date();
   n.setMinutes(n.getMinutes() - (n.getMinutes() % 5));
-  return hhmm(n);
+  return n.setSeconds(0, 0);
 }
 
 function addDrink(drink, ml = DRINKS[drink].ml, abv = DRINKS[drink].abv) {
-  const d = { id: ++nextId, drink, ml, abv, time: ui.when === "custom" ? ui.time : round5Now() };
+  const d = { id: ++nextId, drink, ml, abv, added: Date.now(), at: ui.when === "custom" ? resolveTime(ui.time) : round5Now() };
   S.drinks.push(d);
   sortDrinks();
   ui.undo = null;
-  toast(`✅ ${t("added_toast", { drink: drinkLabel(drink), time: d.time })}`);
+  toast(`✅ ${t("added_toast", { drink: drinkLabel(drink), time: dayTime(new Date(d.at), new Date()) })}`);
 }
 
 const ACTIONS = {
@@ -381,7 +407,7 @@ const ACTIONS = {
 };
 
 function setValue(key, value) {
-  if (key === "ml" || key === "abv") ui.edit[key] = value;
+  if (key === "ml" || key === "abv") Object.assign(ui.edit, { [key]: value, added: Date.now() });
   else {
     if (S.locked && (key in ADVANCED || PROFILE.includes(key))) return;
     S[key] = value;
@@ -406,6 +432,7 @@ function commitNumber(key, raw, input) {
 
 function openEdit(id) {
   ui.edit = S.drinks.find((d) => d.id === id);
+  ui.edit.added = Date.now(); // being corrected: not cleaned up for a while
   drawEdit();
   dialog.showModal();
 }
@@ -413,7 +440,7 @@ function drawEdit() {
   const d = ui.edit;
   dialog.innerHTML = `<h2>${esc(t("edit_help"))}</h2>
     <label class="select">${esc(t("col_drink"))}<select id="ed-drink">${Object.keys(DRINKS).map((k) => `<option value="${k}"${k === d.drink ? " selected" : ""}>${esc(drinkLabel(k))}</option>`).join("")}</select></label>
-    <label class="select">${esc(t("col_time"))}<input type="time" id="ed-time" value="${d.time}"></label>
+    <label class="select">${esc(t("col_time"))}<input type="time" id="ed-time" value="${hhmm(new Date(d.at))}"></label>
     ${stepper("ml", t("col_ml"), d.ml)}<small class="note">${esc(t("col_ml_help"))}</small>${stepper("abv", t("col_abv"), d.abv)}
     <button type="button" class="primary" data-act-close id="ed-done">${esc(t("done"))}</button>`;
 }
@@ -439,7 +466,7 @@ document.addEventListener("click", (e) => {
     toast(t("forgotten"));
     return render();
   }
-  if (d.seg === "when") { ui.when = d.v; if (d.v === "custom") ui.time ??= round5Now(); }
+  if (d.seg === "when") { ui.when = d.v; if (d.v === "custom") ui.time ??= hhmm(new Date(round5Now())); }
   else if (d.seg) setValue(d.seg, d.v);
   else if (d.add) addDrink(d.add);
   else if (d.repeat) { const x = S.drinks.find((q) => q.id === Number(d.repeat)); addDrink(x.drink, x.ml, x.abv); }
@@ -458,7 +485,7 @@ document.addEventListener("change", (e) => {
     if (el.dataset.pick === "vd_method") $("#f-r_widmark").disabled = el.value !== "fixed_r";
   } else if (el.id === "show-bac") { ui.bac = el.checked; refreshResult(); }
   else if (el.id === "add-time") { if (validTime(el.value)) ui.time = el.value; else el.value = ui.time; }
-  else if (el.id === "ed-time" && validTime(el.value)) { ui.edit.time = el.value; sortDrinks(); save(); render(); }
+  else if (el.id === "ed-time" && validTime(el.value)) { ui.edit.at = resolveTime(el.value); sortDrinks(); save(); render(); }
   else if (el.id === "ed-drink") {
     Object.assign(ui.edit, { drink: el.value, ml: DRINKS[el.value].ml, abv: DRINKS[el.value].abv });
     save(); render(); drawEdit(); $("#ed-drink").focus();
@@ -490,11 +517,14 @@ app.addEventListener("touchend", (e) => {
 }, { passive: true });
 
 // "Now" moves on: keep the estimate current, but never while a field is in use
-const tickNow = () => { if (!document.hidden && !dialog.open && !document.activeElement?.matches("input, select") && (ui.screen === 1 || ui.screen === 2)) render(); };
+const tickNow = () => {
+  if (document.hidden || dialog.open || document.activeElement?.matches("input, select")) return;
+  if (purge() || ui.screen === 1 || ui.screen === 2) render();
+};
 setInterval(tickNow, 60e3);
 document.addEventListener("visibilitychange", tickNow);
 new ResizeObserver(drawChart).observe(app);
 
 load();
-sortDrinks();
+purge();
 render();

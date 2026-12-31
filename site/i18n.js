@@ -30,6 +30,7 @@ export const TEXTS = {
     "m_total_short": "Alcohol",
     "export_short": "CSV",
     "your_drinks_none": "Tus bebidas",
+    "purged_toast": "Bebidas antiguas quitadas de la lista: su alcohol ya es despreciable.",
     "removed_toast": "Bebida quitada. Puedes deshacerlo.",
     "cleared_toast": "Lista vaciada. Puedes deshacerlo.",
     "tile_cana": "Caña",
@@ -144,7 +145,7 @@ export const TEXTS = {
     "forget": "🗑️ Olvidar mis datos",
     "forgotten": "Datos borrados de este navegador.",
     "notes": "ℹ️ Cómo funciona y uso responsable",
-    "notes_body": "\n- Modelo farmacocinético: **absorción de primer orden** desde el estómago y eliminación configurable (**Michaelis–Menten**, orden cero o primer orden).\n- La **costumbre de beber** acelera ligeramente la eliminación.\n- Relación sangre:aliento (**BBR**) por defecto 2100.\n- Los límites dependen del país y del tipo de conductor.\n- **Es una estimación educativa.** No sustituye a un etilómetro oficial ni a consejo médico o legal. Si has bebido, no conduzcas.\n",
+    "notes_body": "\n- Modelo farmacocinético: **absorción de primer orden** desde el estómago y eliminación configurable (**Michaelis–Menten**, orden cero o primer orden).\n- La **costumbre de beber** acelera ligeramente la eliminación.\n- Relación sangre:aliento (**BBR**) por defecto 2100.\n- Los límites dependen del país y del tipo de conductor.\n- Las bebidas se **quitan solas de la lista** cuando el alcohol que queda de ellas es despreciable (menos de 0,01 g/L).\n- **Es una estimación educativa.** No sustituye a un etilómetro oficial ni a consejo médico o legal. Si has bebido, no conduzcas.\n",
     "done": "Hecho"
   },
   "en": {
@@ -177,6 +178,7 @@ export const TEXTS = {
     "m_total_short": "Alcohol",
     "export_short": "CSV",
     "your_drinks_none": "Your drinks",
+    "purged_toast": "Old drinks removed from the list: their alcohol is now negligible.",
     "removed_toast": "Drink removed. You can undo it.",
     "cleared_toast": "List cleared. You can undo it.",
     "tile_cana": "Small beer",
@@ -291,7 +293,7 @@ export const TEXTS = {
     "forget": "🗑️ Forget my data",
     "forgotten": "Data erased from this browser.",
     "notes": "ℹ️ How it works and responsible use",
-    "notes_body": "\n- Pharmacokinetic model: **first-order absorption** from the stomach and configurable elimination (**Michaelis–Menten**, zero order or first order).\n- **Drinking habit** slightly speeds up elimination.\n- Blood:breath ratio (**BBR**) defaults to 2100.\n- Limits depend on the country and type of driver.\n- **This is an educational estimate.** It does not replace an official breathalyzer or medical or legal advice. If you've been drinking, don't drive.\n",
+    "notes_body": "\n- Pharmacokinetic model: **first-order absorption** from the stomach and configurable elimination (**Michaelis–Menten**, zero order or first order).\n- **Drinking habit** slightly speeds up elimination.\n- Blood:breath ratio (**BBR**) defaults to 2100.\n- Limits depend on the country and type of driver.\n- Drinks are **removed from the list on their own** once the alcohol left from them is negligible (under 0.01 g/L).\n- **This is an educational estimate.** It does not replace an official breathalyzer or medical or legal advice. If you've been drinking, don't drive.\n",
     "done": "Done"
   }
 };

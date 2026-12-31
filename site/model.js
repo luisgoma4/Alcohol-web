@@ -12,7 +12,8 @@ function distributionLitres(s) {
     : -2.097 + 0.1069 * s.height_cm + 0.2466 * s.weight_kg;
 }
 
-/** doses: [{ t: hours, ml, abv: percent, kaScale }]. Returns { times, bac, brac }. */
+/** doses: [{ t: hours, ml, abv: percent, kaScale }]. Returns { times, bac, brac, body },
+ *  where body also counts the alcohol still in the stomach, in g per litre of body water. */
 export function simulate(p, foodFactor, doses, durationH) {
   const dt = p.dt_h;
   const vd = distributionLitres(p);
@@ -26,7 +27,7 @@ export function simulate(p, foodFactor, doses, durationH) {
 
   const n = Math.ceil(durationH / dt);
   const step = durationH / n;
-  const times = new Float64Array(n), bac = new Float64Array(n), brac = new Float64Array(n);
+  const times = new Float64Array(n), bac = new Float64Array(n), brac = new Float64Array(n), body = new Float64Array(n);
   let central = 0; // grams
 
   for (let i = 0; i < n; i++) {
@@ -50,6 +51,7 @@ export function simulate(p, foodFactor, doses, durationH) {
     times[i] = t;
     bac[i] = central / vd;
     brac[i] = bac[i] * 1000 / bbr;
+    body[i] = bac[i] + gut.reduce((g, d) => g + d.left, 0) / vd;
   }
-  return { times, bac, brac };
+  return { times, bac, brac, body };
 }
