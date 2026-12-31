@@ -6,7 +6,7 @@ Phone-style app that estimates breath and blood alcohol over time from a pharmac
 
 ## Static site (`site/`)
 
-- Run: `python3 -m http.server 8080 --directory site`. Publish: `npx wrangler deploy` (config in `wrangler.jsonc`). Pushing to GitHub does not publish.
+- Run: `python3 -m http.server 8080 --directory site`. Publish: `npx wrangler deploy` (config in `wrangler.jsonc`); in a Claude cloud session use `tools/build_worker.mjs` instead (see its header). Pushing to GitHub does not publish.
 - `model.js` is a port of `simulate_brac` and `config.js` of `config.py`: change both sides together and compare the numbers.
 - `app.js` holds the state in `S`, never in the page fields, so redrawing cannot lose a value. While `S.locked` is true, `setValue` ignores profile and advanced values.
 - Committing a number must not redraw the screen it is on: that would swallow the tap that took the focus away.
