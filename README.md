@@ -1,6 +1,6 @@
 # Alcohol Absorption and Breath Alcohol Concentration Modeling - Python + Streamlit + Docker
 
-🔗 Project website: [https://luisgoma4.github.io/Alcohol-web/](https://luisgoma4.github.io/Alcohol-web/)  
+🔗 Web app: [https://controldealcoholemia.cc](https://controldealcoholemia.cc) (static version, in `site/`)  
 
 ---
 

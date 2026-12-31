@@ -1,0 +1,10 @@
+// Static site, no server code: `npx wrangler deploy` publishes site/.
+{
+  "name": "controldealcoholemia",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./site" },
+  "routes": [
+    { "pattern": "controldealcoholemia.cc", "custom_domain": true },
+    { "pattern": "www.controldealcoholemia.cc", "custom_domain": true }
+  ]
+}

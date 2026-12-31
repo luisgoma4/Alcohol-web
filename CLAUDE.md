@@ -2,9 +2,18 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Streamlit app that estimates breath and blood alcohol over time from a pharmacokinetic model, built as a phone-style app. The repo is public. Changes go through a branch and PR.
+Phone-style app that estimates breath and blood alcohol over time from a pharmacokinetic model. The public site, https://controldealcoholemia.cc, is the static version in `site/` (plain HTML/CSS/JS, no build, no dependencies) on Cloudflare. The original Streamlit app is still in the repo root. The repo is public. Changes go through a branch and PR.
 
-## Commands
+## Static site (`site/`)
+
+- Run: `python3 -m http.server 8080 --directory site`. Publish: `npx wrangler deploy` (config in `wrangler.jsonc`). Pushing to GitHub does not publish.
+- `model.js` is a port of `simulate_brac` and `config.js` of `config.py`: change both sides together and compare the numbers.
+- `app.js` holds the state in `S`, never in the page fields, so redrawing cannot lose a value. While `S.locked` is true, `setValue` ignores profile and advanced values.
+- Committing a number must not redraw the screen it is on: that would swallow the tap that took the focus away.
+- `_headers` sets a strict CSP: no inline styles or scripts, no third parties.
+- The layout and model rules below apply to both versions; there the page scroll is on `document.documentElement`.
+
+## Commands (Streamlit)
 
 ```bash
 # Run locally (shared workspace environment; never create a venv in this folder)
