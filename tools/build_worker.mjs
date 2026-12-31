@@ -21,7 +21,14 @@ const common = ${JSON.stringify(headers)};
 export default {
   fetch(request) {
     if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405 });
-    const { pathname } = new URL(request.url);
+    const url = new URL(request.url);
+    // One https address: the browser keeps the user's data per domain
+    if (url.protocol === "http:" || url.hostname.startsWith("www.")) {
+      url.protocol = "https:";
+      url.hostname = url.hostname.replace(/^www\\./, "");
+      return Response.redirect(url.href, 301);
+    }
+    const { pathname } = url;
     const file = files[pathname === "/" ? "/index.html" : pathname];
     if (!file) return new Response("404", { status: 404, headers: common });
     const headers = { ...common, "content-type": file.type, etag: file.etag, "cache-control": "public, max-age=0, must-revalidate" };
