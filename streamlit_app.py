@@ -79,14 +79,24 @@ def _browser_lang() -> str:
     return "es" if locale.startswith("es") or not locale else "en"
 
 
+# What the lock protects: the user's body data and every advanced model value
+LOCKED_KEYS = ["sex", "age_years", "weight_kg", "height_cm", *(f"adv_{k}" for k in ADVANCED_DEFAULTS)]
+
+
 def _set_defaults(force: bool = False):
+    if force:
+        ss.locked = None  # None = never decided: it locks itself after the first profile entry
+        ss._profile_entered = False
+        ss._kept = {}
+    ss.setdefault("locked", None)
+    # Streamlit can drop a widget's value when a rerun is interrupted (quick taps):
+    # go back to the last known value, not to the default
+    kept = ss.setdefault("_kept", {})
     base = dict(DEFAULTS, lang=ss.get("lang", _browser_lang()))
+    base.update({f"adv_{k}": v for k, v in ADVANCED_DEFAULTS.items()})
     for k, v in base.items():
         if force or k not in ss:
-            ss[k] = v
-    for k, v in ADVANCED_DEFAULTS.items():
-        if force or f"adv_{k}" not in ss:
-            ss[f"adv_{k}"] = v
+            ss[k] = kept.get(k, v)
     if force or "drinks" not in ss:
         ss.drinks = []
         ss.pop("_undo_drinks", None)
@@ -160,6 +170,21 @@ def _apply_saved(data: dict):
         except (KeyError, TypeError, ValueError):
             continue
     ss.drinks = drinks
+    if isinstance(data.get("locked"), bool):
+        ss.locked = data["locked"]
+    # Data saved before the lock existed counts as already entered
+    ss._profile_entered = any(ss[k] != DEFAULTS[k] for k in LOCKED_KEYS if k in DEFAULTS)
+
+
+def _apply_lock():
+    """Lock after the first profile entry; while locked, the kept values always win."""
+    if ss.locked is None and ss.get("_profile_entered") and ss.get("screen_idx", 0) != 0:
+        ss.locked = True
+        ss._toast = ss.get("_toast", ("locked", None))
+    elif ss.locked:
+        for k in LOCKED_KEYS:
+            ss[k] = ss._kept.get(k, ss[k])
+    ss._kept = {k: ss[k] for k in (*DEFAULTS, *(f"adv_{k}" for k in ADVANCED_DEFAULTS))}
 
 
 def _payload() -> dict:
@@ -169,6 +194,8 @@ def _payload() -> dict:
         data.pop("limit_bac")
     data["drinks"] = [{k: d[k] for k in ("time", "drink", "ml", "abv")} for d in ss.drinks]
     data["advanced"] = {k: ss[f"adv_{k}"] for k, v in ADVANCED_DEFAULTS.items() if ss[f"adv_{k}"] != v}
+    if ss.locked is not None:
+        data["locked"] = ss.locked
     return data
 
 
@@ -180,6 +207,7 @@ if not storage.is_ready():
     # Wait for the browser to hand over the saved data before drawing any widget;
     # it arrives almost instantly and triggers a rerun.
     st.stop()
+_apply_lock()
 
 t = translator(ss.lang)
 
@@ -259,6 +287,14 @@ def edit_drink(drink_id: int, field: str):
 def reset_advanced():
     for k, v in ADVANCED_DEFAULTS.items():
         ss[f"adv_{k}"] = v
+
+
+def toggle_lock():
+    ss.locked = not ss.locked
+
+
+def _on_profile_change():
+    ss._profile_entered = True
 
 
 def forget_me():
@@ -528,7 +564,7 @@ if "_toast" in ss:
     if kind == "added":
         st.toast(t("added_toast", drink=_drink_label(new["drink"]), time=new["time"]), icon="✅")
     else:
-        st.toast(t(f"{kind}_toast"), icon="🗑️")
+        st.toast(t(f"{kind}_toast"), icon="🔒" if kind == "locked" else "🗑️")
 
 # ---------- 1 · Profile ----------
 with tab_profile:
@@ -541,9 +577,12 @@ with tab_profile:
         with st.container(key="row_sex"):
             _label(t("sex"))
             st.segmented_control(t("sex"), ["male", "female"], key="sex", format_func=lambda s: t(f"sex_{s}"),
-                                 required=True, label_visibility="collapsed", width="stretch")
+                                 required=True, label_visibility="collapsed", width="stretch",
+                                 disabled=bool(ss.locked), on_change=_on_profile_change)
         for key, lo, hi, label in (("age_years", 18, 100, "age"), ("weight_kg", 35, 200, "weight"), ("height_cm", 130, 220, "height")):
-            st.number_input(t(label), lo, hi, key=key, step=1)
+            st.number_input(t(label), lo, hi, key=key, step=1, disabled=bool(ss.locked), on_change=_on_profile_change)
+    st.button(t("lock_on") if ss.locked else t("lock_off"), key="lock", icon="🔒" if ss.locked else "🔓",
+              on_click=toggle_lock, width="stretch")
     _next_button(1)
 
 # ---------- 2 · Drinks ----------
@@ -715,27 +754,27 @@ with tab_result:
 
 # ---------- 4 · Advanced ----------
 with tab_adv:
-    _hero("advanced", 4, "⚙️", t("advanced_title"), t("advanced_intro"))
+    _hero("advanced", 4, "⚙️", t("advanced_title"), t("advanced_locked") if ss.locked else t("advanced_intro"))
     # Collapsed sections so the screen fits; the widgets stay mounted, so their values are kept
     with st.expander(t("adv_body")):
-        st.number_input(t("tolerance"), 0.0, 1.0, key="adv_habitual_level", step=0.05, format="%.2f", help=t("tolerance_help"))
-        st.number_input(t("carbonation"), 0.7, 1.5, key="adv_carbonation_factor", step=0.05, format="%.2f")
-        st.number_input(t("breath_temp"), 31.0, 37.0, key="adv_breath_temp_c", step=0.1, format="%.1f")
+        st.number_input(t("tolerance"), 0.0, 1.0, key="adv_habitual_level", disabled=bool(ss.locked), step=0.05, format="%.2f", help=t("tolerance_help"))
+        st.number_input(t("carbonation"), 0.7, 1.5, key="adv_carbonation_factor", disabled=bool(ss.locked), step=0.05, format="%.2f")
+        st.number_input(t("breath_temp"), 31.0, 37.0, key="adv_breath_temp_c", disabled=bool(ss.locked), step=0.1, format="%.1f")
     with st.expander(t("adv_model")):
-        st.radio(t("vd_method"), ["watson", "fixed_r"], key="adv_vd_method", format_func=lambda k: t(f"vd_{k}"))
-        st.slider(t("r_widmark"), 0.45, 0.80, key="adv_r_widmark", step=0.01, disabled=ss.adv_vd_method != "fixed_r")
-        st.number_input(t("ka"), 0.1, 8.0, key="adv_ka_h", step=0.1)
-        st.selectbox(t("elim_mode"), ["mm", "zero", "ke"], key="adv_elimination_mode", format_func=lambda k: t(f"elim_{k}"))
+        st.radio(t("vd_method"), ["watson", "fixed_r"], key="adv_vd_method", disabled=bool(ss.locked), format_func=lambda k: t(f"vd_{k}"))
+        st.slider(t("r_widmark"), 0.45, 0.80, key="adv_r_widmark", step=0.01, disabled=bool(ss.locked) or ss.adv_vd_method != "fixed_r")
+        st.number_input(t("ka"), 0.1, 8.0, key="adv_ka_h", disabled=bool(ss.locked), step=0.1)
+        st.selectbox(t("elim_mode"), ["mm", "zero", "ke"], key="adv_elimination_mode", disabled=bool(ss.locked), format_func=lambda k: t(f"elim_{k}"))
         with st.container(key="cols_model"):
             e1, e2 = st.columns(2)
-            e1.number_input(t("vmax"), 0.05, 0.60, key="adv_Vmax_g_per_L_h", step=0.01)
-            e2.number_input(t("km"), 0.02, 0.60, key="adv_Km_g_per_L", step=0.01)
-            e1.number_input(t("beta"), 0.05, 0.60, key="adv_beta_g_per_L_h", step=0.01)
-            e2.number_input(t("ke"), 0.05, 0.60, key="adv_ke_h", step=0.01)
-            e1.number_input(t("bbr_base"), 1500.0, 3000.0, key="adv_BBR_base", step=50.0)
-            e2.number_input(t("bbr_coeff"), -0.20, 0.20, key="adv_bbr_temp_coeff_per_deg", step=0.005, format="%.3f")
-        st.slider(t("dt"), 0.001, 0.01, key="adv_dt_h", step=0.0005, format="%.4f", help=t("dt_help"))
-        st.button(t("reset_advanced"), on_click=reset_advanced, icon="🔄", width="stretch")
+            e1.number_input(t("vmax"), 0.05, 0.60, key="adv_Vmax_g_per_L_h", disabled=bool(ss.locked), step=0.01)
+            e2.number_input(t("km"), 0.02, 0.60, key="adv_Km_g_per_L", disabled=bool(ss.locked), step=0.01)
+            e1.number_input(t("beta"), 0.05, 0.60, key="adv_beta_g_per_L_h", disabled=bool(ss.locked), step=0.01)
+            e2.number_input(t("ke"), 0.05, 0.60, key="adv_ke_h", disabled=bool(ss.locked), step=0.01)
+            e1.number_input(t("bbr_base"), 1500.0, 3000.0, key="adv_BBR_base", disabled=bool(ss.locked), step=50.0)
+            e2.number_input(t("bbr_coeff"), -0.20, 0.20, key="adv_bbr_temp_coeff_per_deg", disabled=bool(ss.locked), step=0.005, format="%.3f")
+        st.slider(t("dt"), 0.001, 0.01, key="adv_dt_h", disabled=bool(ss.locked), step=0.0005, format="%.4f", help=t("dt_help"))
+        st.button(t("reset_advanced"), on_click=reset_advanced, disabled=bool(ss.locked), icon="🔄", width="stretch")
     with st.expander(t("drinks_table")):
         st.dataframe(
             pd.DataFrame(

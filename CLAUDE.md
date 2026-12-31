@@ -34,6 +34,7 @@ Script order on each rerun matters: set defaults, load saved data, `st.stop()` u
 ## Things that break easily
 
 - **Saved data:** `_apply_saved` only accepts keys listed in `VALID`, so a new persisted field needs an entry there. Advanced values are saved only when they differ from the default, so changing a default in `ADVANCED_DEFAULTS` also changes it for everyone who never customized it.
+- **Lock:** `LOCKED_KEYS` lists what the Profile lock protects. While `ss.locked` is true, `_apply_lock` restores those keys from `ss._kept` on every rerun, so code that changes them must unlock first. A new Advanced widget needs `disabled=bool(ss.locked)`.
 - **Dockerfile:** it copies files by name. A new module must be added to its `COPY` line.
 - **Streamlit internals:** `style.css` and `_SWIPE_JS` target `data-testid`, `data-baseweb` and `.st-key-*` selectors, so a Streamlit upgrade can silently break them. The app has only been verified on 1.67, although `requirements.txt` allows >=1.52.
 - **Number fields:** `_SWIPE_JS` also sets the mobile keyboard type and clamps out-of-range or empty values, working around Streamlit's own behavior. Swipe is skipped when a touch starts on an input.

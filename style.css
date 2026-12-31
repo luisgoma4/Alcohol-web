@@ -220,7 +220,7 @@ button:focus-visible, summary:focus-visible { outline: 2px solid #2dd4bf !import
 [data-testid="stLayoutWrapper"]:has(> .st-key-card_profile) { flex: 1 1 auto; display: flex; flex-direction: column; }
 .st-key-card_profile { flex: 1 1 auto; justify-content: space-evenly; }
 .st-key-card_lang [data-testid="stButtonGroup"] button, .st-key-card_profile [data-testid="stButtonGroup"] button,
-.st-key-next_1 button { min-height: var(--ctl); }
+.st-key-next_1 button, .st-key-lock button { min-height: var(--ctl); }
 .st-key-card_profile [data-testid="stNumberInputContainer"] { height: var(--ctl); }
 .st-key-card_profile [data-testid="stNumberInput"] > div:last-child { flex-basis: calc(2 * min(var(--ctl), 52px) + 6rem); }
 .st-key-card_profile [data-testid="stNumberInputStepDown"], .st-key-card_profile [data-testid="stNumberInputStepUp"] {
